@@ -1,0 +1,56 @@
+.syntax unified
+
+.section .text.asm_start
+.global asm_start
+asm_start:
+	cpsid if, 0b10010	// IRQ mode
+	ldr sp, =0x4030CE00
+
+	cps 0b11111	// system mode
+	ldr sp, =0x4030CE00 - 3 * 1024
+
+	ldr r0, =vectors
+	mcr p15, 0, r0, c12, c0, 0
+
+	b start
+
+.section .text.asm_on_irq
+.global asm_on_irq
+asm_on_irq:
+	push {r0-r3, lr}
+	bl on_irq
+	pop {r0-r3, lr}
+	subs pc, lr, #4
+
+.section .text.asm_undefined_instruction
+.global asm_undefined_instruction
+asm_undefined_instruction:
+	ldr sp, =0x4030CE00
+	bl undefined_instruction
+	b .
+
+.section .text.asm_prefetch_abort
+.global asm_prefetch_abort
+asm_prefetch_abort:
+	ldr sp, =0x4030CE00
+	push {lr}
+	bl prefetch_abort
+	bl dump_regular_registers
+	pop {lr}
+	sub r0, lr, 4
+	bl dump_previous_pc
+	b .
+
+.section .text.asm_data_abort
+.global asm_data_abort
+asm_data_abort:
+	ldr sp, =0x4030CE00
+	push {lr}
+	push {r0-r3}
+	bl data_abort
+	pop {r0-r3}
+	bl dump_regular_registers
+	pop {lr}
+	sub r0, lr, 8
+	bl dump_previous_pc
+	b .
