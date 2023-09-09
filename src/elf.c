@@ -83,9 +83,6 @@ static ElfHeaderInfo decode_header(FatFile *fp, u32 *pos_in_file)
 				&& header.ident.magic[3] == 'F'))
 		return (ElfHeaderInfo) { .status = ELF_LOAD_FORMAT_ERROR };
 
-	if(header.ident.nident != 16)	// Wrong size for ident
-		return (ElfHeaderInfo) { .status = ELF_LOAD_FORMAT_ERROR };
-
 	if(header.ident.class != 1)	// 32 bit
 		return (ElfHeaderInfo) { .status = ELF_LOAD_FORMAT_ERROR };
 

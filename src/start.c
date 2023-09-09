@@ -41,10 +41,12 @@ static const PllConfig ddr_pll_configs[4] = {
 	[CR_CLOCK_FREQ_26] = {200, 12, 1, 0}
 };
 
+static volatile u32 test_var_for_vmem;
+
 static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity);
 
 __attribute__((noreturn))
-void start()
+void start(void)
 {
 	heap_init();
 
@@ -156,13 +158,76 @@ void start()
 	mmc_set_voltages(&MMC0, mmc_volt_info);
 	mmc_set_voltages(&MMC1, mmc_volt_info);
 
+	uart_send_str(UART0, "Mapping boot RAM to virtual memory space\r\n");
+	vmem_clear_temporary_tables();
+
+	VMemStatus map_st = vmem_map_temporary_large_page(0x402f0000, 0x402f0000);
+	if(map_st != VMEM_OK)
+	{
+		uart_send_str(UART0, "Not enough temporary tables\r\n");
+		while(1);
+	}
+	map_st = vmem_map_temporary_large_page(0x40300000, 0x40300000);
+	if(map_st != VMEM_OK)
+	{
+		uart_send_str(UART0, "Not enough temporary tables\r\n");
+		while(1);
+	}
+	map_st = vmem_map_temporary_large_page(0x402f0000, 0);
+	if(map_st != VMEM_OK)
+	{
+		uart_send_str(UART0, "Not enough temporary tables\r\n");
+		while(1);
+	}
+	map_st = vmem_map_temporary_large_page(0x40300000, 0x40300000 - 0x402f0000);
+	if(map_st != VMEM_OK)
+	{
+		uart_send_str(UART0, "Not enough temporary tables\r\n");
+		while(1);
+	}
+	// UART0
+	map_st = vmem_map_temporary_small_page_device(0x44e09000, 0x44e09000);
+	if(map_st != VMEM_OK)
+	{
+		uart_send_str(UART0, "Not enough temporary tables\r\n");
+		while(1);
+	}
+	// GPIO1
+	map_st = vmem_map_temporary_small_page_device(0x4804c000, 0x4804c000);
+	if(map_st != VMEM_OK)
+	{
+		uart_send_str(UART0, "Not enough temporary tables\r\n");
+		while(1);
+	}
+
+	vmem_table1_level1_clear();
+
+	vmem_start();
+	for(u32 i = 0; i < 100000; i++)
+		asm("nop");
+	uart_send_str(UART0, "I AM ALIVE, testing that virtual memory is actually in use\r\n");
+
+	volatile u32 *other_var = (void*)&test_var_for_vmem - 0x402f0000;
+	test_var_for_vmem = 0x55aa00ff;
+	if(*other_var == 0x55aa00ff)
+	{
+		test_var_for_vmem = 0xff0055aa;
+		if(*other_var == 0xff0055aa)
+			uart_send_str(UART0, "Success\r\n");
+		else
+			uart_send_str(UART0, "Something is wrong\r\n");
+	}
+	else
+		uart_send_str(UART0, "Something is wrong\r\n");
+
+	/*
 	switch(boot_order_cfg)
 	{
 	case 0b11100:	// MMC1, MMC0
 		uart_send_str(UART0, "Booting from MMC1\r\n");
 		boot_from_mmc(&MMC1, 0);
 		/* fall through */
-
+	/*
 	case 0b11000:	// MMC0
 		uart_send_str(UART0, "Booting from MMC0\r\n");
 		boot_from_mmc(&MMC0, 1);
@@ -174,6 +239,7 @@ void start()
 	}
 
 	uart_send_str(UART0, "Failed to boot\r\n");
+	*/
 	u8 led_state = 0;
 	while(1)
 	{
@@ -354,7 +420,9 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 	FatFile *fp = aleph_file_res.result;
 
 	vmem_table1_level1_clear();
-	vmem_fill_used_bitfield(512 * 1024 * 1024);
+	vmem_fill_used_bitfield(512 * 1024);
+	vmem_map_ram(0x80000000, 512);
+
 	ElfLoadStatus aleph_load_st = elf_load_kernel(fp);
 	if(aleph_load_st != ELF_LOAD_OK)
 	{
