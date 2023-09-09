@@ -11,7 +11,6 @@ void uart_send_str(UartRegs *uart, const char *str);
 void uart_send_string(UartRegs *uart, Str str);
 void uart_send_u8(UartRegs *uart, u8 value);
 void uart_send_usize(UartRegs *uart, u32 value);
-void uart_dump_sector(UartRegs *uart, u8 *sector);
 
 #define UART_THR 0
 #define UART_DLL 0

@@ -2,14 +2,6 @@
 #include "exclusive.h"
 #include "../config.h"
 
-#if UART_OVERSAMPLING == 16
-#define UART_MODE UART_MODE_UART_16X
-#elif UART_OVERSAMPLING == 13
-#define UART_MODE UART_MODE_UART_13X
-#else
-#error "Bad oversamppling config"
-#endif
-
 void uart_reset(UartRegs *base)
 {
     base[UART_SYSC] |= 2;
@@ -79,19 +71,4 @@ void uart_send_usize(UartRegs *uart, u32 value)
 	}
 	for(int pos = 0; pos < 8; pos++)
 		uart_send_byte(uart, buffer[pos]);
-}
-
-void uart_dump_sector(UartRegs *uart, u8 *sector)
-{
-	for(unsigned line = 0; line < 512 / 16; line++)
-	{
-		uart_send_usize(uart, line * 16);
-		uart_send_str(uart, ":");
-		for(unsigned pos = 0; pos < 16; pos++)
-		{
-			uart_send_byte(uart, ' ');
-			uart_send_u8(uart, sector[line * 16 + pos]);
-		}
-		uart_send_str(uart, "\r\n");
-	}
 }

@@ -11,12 +11,10 @@ _Static_assert(NUM_TEMORARY_PAGE_TABLES <= 8, "Too many temporary page tables");
 static u32 reserved_size;
 static u32 kib_search_starting_point;
 __attribute__((aligned(8192)))
-static volatile u32 temporary_table1[2048];
+static u32 temporary_table1[2048];
 __attribute__((aligned(1024)))
 static u32 temporary_level2_tables[NUM_TEMORARY_PAGE_TABLES][256];
 static u8 temporary_level2_tables_used;
-
-static void dump_temporary_table_level2(u32 *table);
 
 void vmem_table1_level1_clear(void)
 {
@@ -49,7 +47,7 @@ void vmem_map_ram(u32 phys_ram_start, u32 mem_size)
 void vmem_map_kernel_supersection(u32 phys_addr, u32 virt_addr)
 {
 	u32 table_offset = (virt_addr - (u32)KERNEL_MEMORY_START) / 1024 / 1024;
-	volatile u32 *section_table = KERNEL_MEMORY_START;
+	u32 *section_table = KERNEL_MEMORY_START;
 	for(unsigned section = 0; section < 16; section++)
 	{
 		// TEX = 001
@@ -87,7 +85,7 @@ void vmem_clear_temporary_tables(void)
 VMemStatus vmem_map_temporary_large_page(u32 phys_addr, u32 virt_addr)
 {
 	u32 level1_index = virt_addr / 1024 / 1024;
-	volatile u32 *temp_page_table = 0;
+	u32 *temp_page_table = 0;
 	if((temporary_table1[level1_index] & 0b11) == 0b01)	// is a page table
 		temp_page_table = (u32*)(temporary_table1[level1_index] & 0xfffffc00);
 	else
@@ -139,7 +137,7 @@ VMemStatus vmem_map_temporary_large_page(u32 phys_addr, u32 virt_addr)
 VMemStatus vmem_map_temporary_small_page(u32 phys_addr, u32 virt_addr)
 {
 	u32 level1_index = virt_addr / 1024 / 1024;
-	volatile u32 *temp_page_table = 0;
+	u32 *temp_page_table = 0;
 	if((temporary_table1[level1_index] & 0b11) == 0b01)	// is a page table
 		temp_page_table = (u32*)(temporary_table1[level1_index] & 0xfffffc00);
 	else
@@ -189,7 +187,7 @@ VMemStatus vmem_map_temporary_small_page(u32 phys_addr, u32 virt_addr)
 VMemStatus vmem_map_temporary_small_page_device(u32 phys_addr, u32 virt_addr)
 {
 	u32 level1_index = virt_addr / 1024 / 1024;
-	volatile u32 *temp_page_table = 0;
+	u32 *temp_page_table = 0;
 	if((temporary_table1[level1_index] & 0b11) == 0b01)	// is a page table
 		temp_page_table = (u32*)(temporary_table1[level1_index] & 0xfffffc00);
 	else
@@ -271,7 +269,6 @@ void vmem_start(void)
 	asm("mrc p15, 0, %0, c1, c0, 0"
 			: "=r" (syscr)
 	   );
-	syscr &= ~(1 << 1);
 	syscr |=
 		1 << 12	// instruction cache enable
 		| 1 << 11	// branch predictor enable
@@ -281,41 +278,4 @@ void vmem_start(void)
 			:
 			: "r" (syscr)
 	   );
-}
-
-void vmem_dump_temporary_table(void)
-{
-	for(u32 pos = 0; pos < 2048; pos++)
-	{
-		if((temporary_table1[pos] & 0b11) == 0b01)
-		{
-			uart_send_usize(UART0, pos << 20);
-			uart_send_str(UART0, ": page table\r\n");
-			dump_temporary_table_level2((u32*)(temporary_table1[pos] & 0xfffffc00));
-		}
-	}
-}
-
-static void dump_temporary_table_level2(u32 *table)
-{
-	for(u32 pos = 0; pos < 256; pos++)
-	{
-		if((table[pos] & 0b11) == 0b01)
-		{
-			uart_send_str(UART0, "\tLARGE ");
-			uart_send_usize(UART0, pos << 12);
-			uart_send_str(UART0, " -> ");
-			uart_send_usize(UART0, table[pos] & 0xffff0000);
-			uart_send_str(UART0, "\r\n");
-			pos += 15;
-		}
-		else if((table[pos] & 0b10) == 0b10)
-		{
-			uart_send_str(UART0, "\tSMALL ");
-			uart_send_usize(UART0, pos << 12);
-			uart_send_str(UART0, " -> ");
-			uart_send_usize(UART0, table[pos] & 0xfffff000);
-			uart_send_str(UART0, "\r\n");
-		}
-	}
 }

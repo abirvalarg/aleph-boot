@@ -23,4 +23,3 @@ VMemStatus vmem_map_temporary_small_page(u32 phys_addr, u32 virt_addr);
 VMemStatus vmem_map_temporary_small_page_device(u32 phys_addr, u32 virt_addr);
 
 void vmem_start(void);
-void vmem_dump_temporary_table(void);
