@@ -10,4 +10,10 @@ typedef enum ElfLoadStatus
 	ELF_LOAD_OUT_OF_MEMORY
 } ElfLoadStatus;
 
-ElfLoadStatus elf_load_kernel(FatFile *fp);
+typedef struct ElfLoadResult
+{
+	u32 entry_point;
+	ElfLoadStatus status;
+} ElfLoadResult;
+
+ElfLoadResult elf_load_kernel(FatFile *fp);

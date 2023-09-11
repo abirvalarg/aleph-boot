@@ -43,7 +43,7 @@ build/obj/%.s.o: src/%.s Makefile
 
 build/deps/%.deps: src/% Makefile
 	@mkdir -p $(@D)
-	$(CCC) -MM $< | sed 's/\(.*\)\.o:/build\/obj\/\1\.c\.o:/' > $@
+	$(CCC) -M $< | sed 's/\(.*\)\.o:/build\/obj\/\1\.c\.o:/' > $@
 
 build/tools/%: tools/%.c Makefile
 	@mkdir -p $(@D)

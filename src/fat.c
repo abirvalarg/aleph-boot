@@ -4,6 +4,8 @@
 #include "unicode.h"
 #include "mem.h"
 
+#include "uart.h"
+
 typedef struct ShortNameResult
 {
 	u8 name[11];

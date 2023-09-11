@@ -26,7 +26,20 @@ asm_on_irq:
 .global asm_undefined_instruction
 asm_undefined_instruction:
 	ldr sp, =0x4030CE00
+
+	push {lr}
+	mrs r0, spsr
+	and r0, 1 << 5
 	bl undefined_instruction
+	pop {lr}
+
+	ands r1, 1 << 5
+	// ARM: -4
+	subeq r0, lr, 4
+	// Thumb: -2
+	subne r0, lr, 2
+
+	bl dump_previous_pc
 	b .
 
 .section .text.asm_prefetch_abort

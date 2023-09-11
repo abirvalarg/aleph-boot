@@ -41,8 +41,6 @@ static const PllConfig ddr_pll_configs[4] = {
 	[CR_CLOCK_FREQ_26] = {200, 12, 1, 0}
 };
 
-static volatile u32 test_var_for_vmem;
-
 static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity);
 
 __attribute__((noreturn))
@@ -158,76 +156,70 @@ void start(void)
 	mmc_set_voltages(&MMC0, mmc_volt_info);
 	mmc_set_voltages(&MMC1, mmc_volt_info);
 
-	uart_send_str(UART0, "Mapping boot RAM to virtual memory space\r\n");
 	vmem_clear_temporary_tables();
 
+	// SRAM0
 	VMemStatus map_st = vmem_map_temporary_large_page(0x402f0000, 0x402f0000);
 	if(map_st != VMEM_OK)
 	{
-		uart_send_str(UART0, "Not enough temporary tables\r\n");
-		while(1);
+		uart_send_str(UART0, "Out of temporary 2nd level tables\r\n");
+		goto fail;
 	}
+
+	// SRAM1
 	map_st = vmem_map_temporary_large_page(0x40300000, 0x40300000);
 	if(map_st != VMEM_OK)
 	{
-		uart_send_str(UART0, "Not enough temporary tables\r\n");
-		while(1);
+		uart_send_str(UART0, "Out of temporary 2nd level tables\r\n");
+		goto fail;
 	}
-	map_st = vmem_map_temporary_large_page(0x402f0000, 0);
-	if(map_st != VMEM_OK)
-	{
-		uart_send_str(UART0, "Not enough temporary tables\r\n");
-		while(1);
-	}
-	map_st = vmem_map_temporary_large_page(0x40300000, 0x40300000 - 0x402f0000);
-	if(map_st != VMEM_OK)
-	{
-		uart_send_str(UART0, "Not enough temporary tables\r\n");
-		while(1);
-	}
+
 	// UART0
 	map_st = vmem_map_temporary_small_page_device(0x44e09000, 0x44e09000);
 	if(map_st != VMEM_OK)
 	{
-		uart_send_str(UART0, "Not enough temporary tables\r\n");
-		while(1);
+		uart_send_str(UART0, "Out of temporary 2nd level tables\r\n");
+		goto fail;
 	}
+
 	// GPIO1
 	map_st = vmem_map_temporary_small_page_device(0x4804c000, 0x4804c000);
 	if(map_st != VMEM_OK)
 	{
-		uart_send_str(UART0, "Not enough temporary tables\r\n");
-		while(1);
+		uart_send_str(UART0, "Out of temporary 2nd level tables\r\n");
+		goto fail;
 	}
 
-	vmem_table1_level1_clear();
-
-	vmem_start();
-	for(u32 i = 0; i < 100000; i++)
-		asm("nop");
-	uart_send_str(UART0, "I AM ALIVE, testing that virtual memory is actually in use\r\n");
-
-	volatile u32 *other_var = (void*)&test_var_for_vmem - 0x402f0000;
-	test_var_for_vmem = 0x55aa00ff;
-	if(*other_var == 0x55aa00ff)
+	// MMC0
+	map_st = vmem_map_temporary_small_page_device(0x48060000, 0x48060000);
+	if(map_st != VMEM_OK)
 	{
-		test_var_for_vmem = 0xff0055aa;
-		if(*other_var == 0xff0055aa)
-			uart_send_str(UART0, "Success\r\n");
-		else
-			uart_send_str(UART0, "Something is wrong\r\n");
+		uart_send_str(UART0, "Out of temporary 2nd level tables\r\n");
+		goto fail;
 	}
-	else
-		uart_send_str(UART0, "Something is wrong\r\n");
 
-	/*
+	// MMC1
+	map_st = vmem_map_temporary_small_page_device(0x481d8000, 0x481d8000);
+	if(map_st != VMEM_OK)
+	{
+		uart_send_str(UART0, "Out of temporary 2nd level tables\r\n");
+		goto fail;
+	}
+
+	// INTC
+	map_st = vmem_map_temporary_small_page_device(0x48200000, 0x48200000);
+	if(map_st != VMEM_OK)
+	{
+		uart_send_str(UART0, "Out of temporary 2nd level tables\r\n");
+		goto fail;
+	}
+
 	switch(boot_order_cfg)
 	{
 	case 0b11100:	// MMC1, MMC0
 		uart_send_str(UART0, "Booting from MMC1\r\n");
 		boot_from_mmc(&MMC1, 0);
 		/* fall through */
-	/*
 	case 0b11000:	// MMC0
 		uart_send_str(UART0, "Booting from MMC0\r\n");
 		boot_from_mmc(&MMC0, 1);
@@ -238,14 +230,14 @@ void start(void)
 		break;
 	}
 
+fail:
 	uart_send_str(UART0, "Failed to boot\r\n");
-	*/
 	u8 led_state = 0;
 	while(1)
 	{
 		led_state = !led_state;
 		gpio_pin_write(GPIO1, 24, led_state);
-		for(unsigned i = 0; i < 1000000; i++)
+		for(unsigned i = 0; i < 10000000; i++)
 			asm("nop");
 	}
 }
@@ -346,7 +338,7 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 		return;
 	}
 
-	uart_send_str(UART0, "Loading kernel from /boot/aleph\r\n");
+	uart_send_str(UART0, "Loading devlist from `/boot/ti am335x.devlist`\r\n");
 
 	FatDir root = Fat_open_root_dir(&fat);
 
@@ -384,10 +376,11 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 		return;
 	}
 
-	FatFileResult aleph_file_res = FatDir_open(&boot_dir_res.result, Str_from_cstr("aleph"));
-	if(aleph_file_res.status != FAT_OK)
+	FatFileResult devlist_file_res =
+		FatDir_open(&boot_dir_res.result, Str_from_cstr("ti am335x.devlist"));
+	if(devlist_file_res.status != FAT_OK)
 	{
-		switch(aleph_file_res.status)
+		switch(devlist_file_res.status)
 		{
 		case FAT_OUT_OF_MEMORY:
 			uart_send_str(UART0, "Out of memory\r\n");
@@ -417,16 +410,87 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 		mmc_deinit(mmc);
 		return;
 	}
-	FatFile *fp = aleph_file_res.result;
+	FatFile *devlist_fp = devlist_file_res.result;
+
+	u8 *devlist = malloc(devlist_fp->left_on_disk);
+	if(!devlist)
+	{
+		uart_send_str(UART0, "Out of memory\r\n");
+		FatFile_close(devlist_fp);
+		Fat_deinit(&fat);
+		mmc_deinit(mmc);
+		return;
+	}
+
+	u32 devlist_len = devlist_fp->left_on_disk;
+	{
+		u32 bytes_read = 0;
+		do
+		{
+			FatFileReadResult res =
+				FatFile_read(devlist_fp, devlist + bytes_read, devlist_len - bytes_read);
+			if(res.status != FAT_OK)
+			{
+				uart_send_str(UART0, "Failed to read devlist\r\n");
+				FatFile_close(devlist_fp);
+				return;
+			}
+			bytes_read += res.length;
+		} while(bytes_read < devlist_len);
+	}
+	FatFile_close(devlist_fp);
+
+	uart_send_str(UART0, "Loading kernel from `/boot/aleph`\r\n");
+	FatFileResult aleph_res = FatDir_open(&boot_dir_res.result, Str_from_cstr("aleph"));
+	if(aleph_res.status != FAT_OK)
+	{
+		switch(aleph_res.status)
+		{
+		case FAT_OUT_OF_MEMORY:
+			uart_send_str(UART0, "Out of memory\r\n");
+			break;
+
+		case FAT_MBR_ERROR:
+			uart_send_str(UART0, "Failed to read MBR partition\r\n");
+			break;
+
+		case FAT_WRONG_OBJECT_KIND:
+			uart_send_str(UART0, "Attempt to open a directory as a file\r\n");
+			break;
+
+		case FAT_NO_OBJECT:
+			uart_send_str(UART0, "File not found\r\n");
+			break;
+
+		case FAT_NOT_IMPLEMENTED:
+			uart_send_str(UART0, "long file names are not implemented\r\n");
+			break;
+
+		default:
+			uart_send_str(UART0, "Unexpected error while opening test file\r\n");
+			break;
+		}
+		Fat_deinit(&fat);
+		mmc_deinit(mmc);
+		return;
+	}
+	FatFile *aleph_fp = aleph_res.result;
 
 	vmem_table1_level1_clear();
 	vmem_fill_used_bitfield(512 * 1024);
 	vmem_map_ram(0x80000000, 512);
 
-	ElfLoadStatus aleph_load_st = elf_load_kernel(fp);
-	if(aleph_load_st != ELF_LOAD_OK)
+	vmem_start();
+
+	/*
+	volatile u32 *something = (void*)(0x80000000);
+	(void)*something;
+	*/
+
+	ElfLoadResult aleph_load_res = elf_load_kernel(aleph_fp);
+	if(aleph_load_res.status != ELF_LOAD_OK)
 	{
-		switch(aleph_load_st)
+		switch(aleph_load_res.status)
 		{
 		case ELF_LOAD_OK:
 			break;
@@ -447,15 +511,16 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 			uart_send_str(UART0, "Out of memory\r\n");
 			break;
 		}
-		FatFile_close(fp);
+		vmem_stop();
+		FatFile_close(aleph_fp);
 		Fat_deinit(&fat);
 		mmc_deinit(mmc);
 		return;
 	}
 
-	FatFile_close(fp);
-	Fat_deinit(&fat);
-	mmc_deinit(mmc);
+	uart_send_str(UART0, "Jumping to the entry point\r\n");
+	void (*entry_point)(void) = (void*)aleph_load_res.entry_point;
+	entry_point();
 }
 
 void on_irq(void)
@@ -477,19 +542,46 @@ void on_irq(void)
 	intc_next_interrupt();
 }
 
-void undefined_instruction(void)
+void undefined_instruction(u32 is_thumb)
 {
+	vmem_stop();
 	uart_send_str(UART0, "Undefined instruction!\r\n");
+	u32 ifsr;
+	asm("mrc p15, 0, %0, c5, c0, 1"
+			: "=r" (ifsr)
+		);
+	uart_send_usize(UART0, ifsr);
+	uart_send_str(UART0, "\r\n");
+	if(is_thumb)
+		uart_send_str(UART0, "From Thumb mode\r\n");
+	else
+		uart_send_str(UART0, "From ARM mode\r\n");
 }
 
 void prefetch_abort(void)
 {
+	vmem_stop();
 	uart_send_str(UART0, "Prefetch abort!\r\n");
 }
 
 void data_abort(void)
 {
+	vmem_stop();
 	uart_send_str(UART0, "Data abort!\r\n");
+	// vmem_dump_table1();
+	u32 dfsr;
+	asm("mrc p15, 0, %0, c5, c0, 0"
+			: "=r" (dfsr)
+		);
+	u32 fs = (dfsr & 0b1111) | (dfsr >> 6 & 1 << 4);
+	uart_send_usize(UART0, fs);
+	uart_send_str(UART0, "\r\n");
+	u32 dfar;
+	asm("mrc p15, 0, %0, c6, c0, 0"
+			: "=r" (dfar)
+		);
+	uart_send_usize(UART0, dfar);
+	uart_send_str(UART0, "\r\n");
 }
 
 void dump_previous_pc(u32 pc)
