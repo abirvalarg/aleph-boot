@@ -3,7 +3,7 @@ Bootloader for aleph OS
 
 # Boot interface
 Lhe bootloader loads an ELF file from `/boot/aleph` info memory starting at 0xa0000000 (2GiB + 512MiB),
-defines a 1MiB stack at the very top of the memory space, sets r0 to a pointer to the following structure
+defines a 2MiB stack at the very top of the memory space, sets r0 to a pointer to the following structure
 with boot information and jumps to the entry point defined in the ELF header.
 
 ```c

@@ -533,7 +533,7 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 		.executable = 0,
 		.writable = 1
 	};
-	vmem_map_kernel_space(-1024 * 1024, 1024 * 1024, stack_attr);
+	vmem_map_kernel_space(-2 * 1024 * 1024, 2 * 1024 * 1024, stack_attr);
 	void (*entry_point)(AlephBootInfo*) = (void*)aleph_load_res.entry_point;
 	entry_point(&boot_info);
 }
