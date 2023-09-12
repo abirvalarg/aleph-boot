@@ -13,6 +13,13 @@
 #include "heap.h"
 #include "vmem.h"
 
+typedef struct AlephBootInfo
+{
+	const char *devlist;
+	u32 devlist_length;
+	u32 phys_memory_size;
+} AlephBootInfo;
+
 static const PllConfig core_pll_configs[4] = {
 	[CR_CLOCK_FREQ_19_2] = {625, 11, -1, 0},
 	[CR_CLOCK_FREQ_24] = {125, 2, -1, 0},
@@ -338,7 +345,7 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 		return;
 	}
 
-	uart_send_str(UART0, "Loading devlist from `/boot/ti am335x.devlist`\r\n");
+	uart_send_str(UART0, "Loading devlist from `/boot/bbb.devlist`\r\n");
 
 	FatDir root = Fat_open_root_dir(&fat);
 
@@ -377,7 +384,7 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 	}
 
 	FatFileResult devlist_file_res =
-		FatDir_open(&boot_dir_res.result, Str_from_cstr("ti am335x.devlist"));
+		FatDir_open(&boot_dir_res.result, Str_from_cstr("bbb.devlist"));
 	if(devlist_file_res.status != FAT_OK)
 	{
 		switch(devlist_file_res.status)
@@ -432,6 +439,7 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 			if(res.status != FAT_OK)
 			{
 				uart_send_str(UART0, "Failed to read devlist\r\n");
+				free(devlist);
 				FatFile_close(devlist_fp);
 				return;
 			}
@@ -470,6 +478,7 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 			uart_send_str(UART0, "Unexpected error while opening test file\r\n");
 			break;
 		}
+		free(devlist);
 		Fat_deinit(&fat);
 		mmc_deinit(mmc);
 		return;
@@ -481,11 +490,6 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 	vmem_map_ram(0x80000000, 512);
 
 	vmem_start();
-
-	/*
-	volatile u32 *something = (void*)(0x80000000);
-	(void)*something;
-	*/
 
 	ElfLoadResult aleph_load_res = elf_load_kernel(aleph_fp);
 	if(aleph_load_res.status != ELF_LOAD_OK)
@@ -512,6 +516,7 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 			break;
 		}
 		vmem_stop();
+		free(devlist);
 		FatFile_close(aleph_fp);
 		Fat_deinit(&fat);
 		mmc_deinit(mmc);
@@ -519,8 +524,18 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 	}
 
 	uart_send_str(UART0, "Jumping to the entry point\r\n");
-	void (*entry_point)(void) = (void*)aleph_load_res.entry_point;
-	entry_point();
+	AlephBootInfo boot_info = {
+		.devlist = (char*)devlist,
+		.devlist_length = devlist_len,
+		.phys_memory_size = 512 * 1024
+	};
+	VMemAttr stack_attr = {
+		.executable = 0,
+		.writable = 1
+	};
+	vmem_map_kernel_space(-1024 * 1024, 1024 * 1024, stack_attr);
+	void (*entry_point)(AlephBootInfo*) = (void*)aleph_load_res.entry_point;
+	entry_point(&boot_info);
 }
 
 void on_irq(void)

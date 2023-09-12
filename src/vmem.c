@@ -44,13 +44,14 @@ void vmem_table1_level1_clear(void)
 void vmem_fill_used_bitfield(u32 mem_size)
 {
 	u32 *start_of_bitfield = KERNEL_MEMORY_START + 16 * 1024;
-	u32 divident = mem_size - 16;
-	u32 num_kibs = divident / 8193 + (divident % 8193 ? 1 : 0);
-	for(u32 pos = 0; pos < num_kibs * 1024 / 4; pos++)
-		start_of_bitfield[pos] = 0;
+	u32 num_kibs = mem_size / 8192;
 	reserved_size = (16 + num_kibs) * 1024;
+	for(u32 pos = 0; pos < reserved_size / 4; pos++)
+		start_of_bitfield[pos] = 0xffffffff;
+	for(u32 pos = reserved_size / 4; pos < num_kibs * 1024 / 4; pos++)
+		start_of_bitfield[pos] = 0;
 	kib_search_starting_point = 0;
-	total_mem_size = mem_size * 1024;
+	total_mem_size = mem_size;
 }
 
 void vmem_map_ram(u32 phys_ram_start, u32 mem_size)
@@ -576,7 +577,7 @@ void vmem_stop(void)
 static u32 find_free_space(u32 size_and_align)
 {
 	// address of a candidate
-	u32 addr = kib_search_starting_point * 1024 + reserved_size;
+	u32 addr = kib_search_starting_point * 1024;
 	u8 *bitfield = KERNEL_MEMORY_START + 16 K;
 	u8 skipped_free = 0;
 	while(addr < (u32)KERNEL_MEMORY_START + total_mem_size K)
@@ -596,7 +597,7 @@ static u32 find_free_space(u32 size_and_align)
 		}
 		for(u32 check_addr = addr; check_addr < next_addr; check_addr += 1 K)
 		{
-			u32 bitfield_index = (check_addr - (u32)KERNEL_MEMORY_START - reserved_size) / 1024;
+			u32 bitfield_index = (check_addr - (u32)KERNEL_MEMORY_START) / 1024;
 			u32 byte = bitfield_index / 8;
 			if(bitfield[byte] & 1 << (bitfield_index % 8))
 				used = 1;
@@ -611,7 +612,7 @@ static u32 find_free_space(u32 size_and_align)
 				kib_search_starting_point = (next_addr - (u32)KERNEL_MEMORY_START - reserved_size) / 1024;
 			for(u32 check_addr = addr; check_addr < next_addr; check_addr += 1 K)
 			{
-				u32 bitfield_index = (check_addr - (u32)KERNEL_MEMORY_START - reserved_size) / 1024;
+				u32 bitfield_index = (check_addr - (u32)KERNEL_MEMORY_START) / 1024;
 				u32 byte = bitfield_index / 8;
 				bitfield[byte] |= 1 << (bitfield_index % 8);
 			}
