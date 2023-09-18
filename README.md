@@ -11,6 +11,8 @@ typedef struct AlephBootInfo
 {
     const char *devlist;    // Pointer to the devlist string in bootloader memory space
     uint32_t devlist_length;    // Length of the devlist in bytes
+    const char *config;         // Pointer to the config string in bootloader memory space
+    uint32_t config_length;     // Length of the config in bytes
     uint32_t phys_memory_size;  // Size of physical memory in KiBs
 } AlephBootInfo;
 ```

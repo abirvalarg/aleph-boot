@@ -17,6 +17,8 @@ typedef struct AlephBootInfo
 {
 	const char *devlist;
 	u32 devlist_length;
+	const char *config;
+	u32 config_length;
 	u32 phys_memory_size;
 } AlephBootInfo;
 
@@ -448,6 +450,75 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 	}
 	FatFile_close(devlist_fp);
 
+	uart_send_str(UART0, "Loading config from `/boot/aleph.cfg`\r\n");
+
+	FatFileResult config_fp_res = FatDir_open(&boot_dir_res.result, Str_from_cstr("aleph.cfg"));
+	if(config_fp_res.status != FAT_OK)
+	{
+		switch(config_fp_res.status)
+		{
+		case FAT_OUT_OF_MEMORY:
+			uart_send_str(UART0, "Out of memory\r\n");
+			break;
+
+		case FAT_MBR_ERROR:
+			uart_send_str(UART0, "Failed to read MBR partition\r\n");
+			break;
+
+		case FAT_WRONG_OBJECT_KIND:
+			uart_send_str(UART0, "Attempt to open a directory as a file\r\n");
+			break;
+
+		case FAT_NO_OBJECT:
+			uart_send_str(UART0, "File not found\r\n");
+			break;
+
+		case FAT_NOT_IMPLEMENTED:
+			uart_send_str(UART0, "long file names are not implemented\r\n");
+			break;
+
+		default:
+			uart_send_str(UART0, "Unexpected error while opening test file\r\n");
+			break;
+		}
+		free(devlist);
+		Fat_deinit(&fat);
+		mmc_deinit(mmc);
+		return;
+	}
+
+	FatFile *config_fp = config_fp_res.result;
+	u8 *config = malloc(config_fp->left_on_disk);
+	if(!config)
+	{
+		uart_send_str(UART0, "Out of memory\r\n");
+		free(devlist);
+		FatFile_close(config_fp);
+		Fat_deinit(&fat);
+		mmc_deinit(mmc);
+		return;
+	}
+
+	u32 config_len = config_fp->left_on_disk;
+	{
+		u32 bytes_read = 0;
+		do
+		{
+			FatFileReadResult res =
+				FatFile_read(config_fp, config + bytes_read, config_len - bytes_read);
+			if(res.status != FAT_OK)
+			{
+				uart_send_str(UART0, "Failed to read config\r\n");
+				free(devlist);
+				free(config);
+				FatFile_close(config_fp);
+				return;
+			}
+			bytes_read += res.length;
+		} while(bytes_read < config_len);
+	}
+	FatFile_close(config_fp);
+
 	uart_send_str(UART0, "Loading kernel from `/boot/aleph`\r\n");
 	FatFileResult aleph_res = FatDir_open(&boot_dir_res.result, Str_from_cstr("aleph"));
 	if(aleph_res.status != FAT_OK)
@@ -527,6 +598,8 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 	AlephBootInfo boot_info = {
 		.devlist = (char*)devlist,
 		.devlist_length = devlist_len,
+		.config = (char*)config,
+		.config_length = config_len,
 		.phys_memory_size = 512 * 1024
 	};
 	VMemAttr stack_attr = {
