@@ -11,6 +11,7 @@ asm_start:
 
 	ldr r0, =vectors
 	mcr p15, 0, r0, c12, c0, 0
+	cpsie a
 
 	b start
 
@@ -47,7 +48,9 @@ asm_undefined_instruction:
 asm_prefetch_abort:
 	ldr sp, =0x4030CE00
 	push {lr}
+	push {r0-r3}
 	bl prefetch_abort
+	pop {r0-r3}
 	bl dump_regular_registers
 	pop {lr}
 	sub r0, lr, 4
@@ -63,6 +66,13 @@ asm_data_abort:
 	bl data_abort
 	pop {r0-r3}
 	bl dump_regular_registers
+
+	cps 0b11111
+	mov r0, sp
+	mov r1, lr
+	cps 0b10111
+	bl dump_user_sp_and_lr
+
 	pop {lr}
 	sub r0, lr, 8
 	bl dump_previous_pc

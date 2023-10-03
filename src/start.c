@@ -549,6 +549,7 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 			uart_send_str(UART0, "Unexpected error while opening test file\r\n");
 			break;
 		}
+		free(config);
 		free(devlist);
 		Fat_deinit(&fat);
 		mmc_deinit(mmc);
@@ -559,6 +560,22 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 	vmem_table1_level1_clear();
 	vmem_fill_used_bitfield(512 * 1024);
 	vmem_map_ram(0x80000000, 512);
+
+	VMemAttr stack_attr = {
+		.executable = 0,
+		.writable = 1
+	};
+	VMemStatus map_st = vmem_map_kernel_space(-2 * 1024 * 1024, 2 * 1024 * 1024, stack_attr);
+	if(map_st == VMEM_OUT_OF_MEMORY)
+	{
+		uart_send_str(UART0, "Out of memory\r\n");
+		free(config);
+		free(devlist);
+		FatFile_close(aleph_fp);
+		Fat_deinit(&fat);
+		mmc_deinit(mmc);
+		return;
+	}
 
 	vmem_start();
 
@@ -587,12 +604,25 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 			break;
 		}
 		vmem_stop();
+		free(config);
 		free(devlist);
 		FatFile_close(aleph_fp);
 		Fat_deinit(&fat);
 		mmc_deinit(mmc);
 		return;
 	}
+
+	uart_send_str(UART0, "Memory test...\r\n");
+	volatile u32 *stack_location = (void*)0xffffffe8;
+	*stack_location = 0xaa5500ff;
+	for(u32 i = 0; i < 1000000; i++)
+		asm("nop");
+	if(*stack_location != 0xaa5500ff)
+	{
+		uart_send_str(UART0, "Failed\r\n");
+		while(1);
+	}
+	uart_send_str(UART0, "Success\r\n");
 
 	uart_send_str(UART0, "Jumping to the entry point\r\n");
 	AlephBootInfo boot_info = {
@@ -602,11 +632,6 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 		.config_length = config_len,
 		.phys_memory_size = 512 * 1024
 	};
-	VMemAttr stack_attr = {
-		.executable = 0,
-		.writable = 1
-	};
-	vmem_map_kernel_space(-2 * 1024 * 1024, 2 * 1024 * 1024, stack_attr);
 	void (*entry_point)(AlephBootInfo*) = (void*)aleph_load_res.entry_point;
 	entry_point(&boot_info);
 }
@@ -669,6 +694,20 @@ void data_abort(void)
 			: "=r" (dfar)
 		);
 	uart_send_usize(UART0, dfar);
+	uart_send_str(UART0, "\r\n");
+	u32 psr;
+	asm("mrs %0, spsr" : "=r" (psr));
+	uart_send_str(UART0, "psr = ");
+	uart_send_usize(UART0, psr);
+	uart_send_str(UART0, "\r\n");
+}
+
+void dump_user_sp_and_lr(u32 sp, u32 lr)
+{
+	uart_send_str(UART0, "sp_usr = ");
+	uart_send_usize(UART0, sp);
+	uart_send_str(UART0, "  lr_usr = ");
+	uart_send_usize(UART0, lr);
 	uart_send_str(UART0, "\r\n");
 }
 
