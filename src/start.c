@@ -612,18 +612,6 @@ static void boot_from_mmc(Mmc *mmc, u8 reverse_card_detect_polarity)
 		return;
 	}
 
-	uart_send_str(UART0, "Memory test...\r\n");
-	volatile u32 *stack_location = (void*)0xffffffe8;
-	*stack_location = 0xaa5500ff;
-	for(u32 i = 0; i < 1000000; i++)
-		asm("nop");
-	if(*stack_location != 0xaa5500ff)
-	{
-		uart_send_str(UART0, "Failed\r\n");
-		while(1);
-	}
-	uart_send_str(UART0, "Success\r\n");
-
 	uart_send_str(UART0, "Jumping to the entry point\r\n");
 	AlephBootInfo boot_info = {
 		.devlist = (char*)devlist,
